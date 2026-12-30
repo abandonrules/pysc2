@@ -32,7 +32,7 @@ agents to interact with StarCraft 2, getting observations and sending actions.
 
 We have published an accompanying
 [blogpost](https://deepmind.com/blog/deepmind-and-blizzard-open-starcraft-ii-ai-research-environment/)
-and [paper](https://deepmind.com/documents/110/sc2le.pdf), which outlines our
+and [paper](https://arxiv.org/abs/1708.04782), which outlines our
 motivation for using StarCraft II for DeepRL research, and some initial research
 results using the environment.
 
@@ -41,7 +41,7 @@ results using the environment.
 Disclaimer: This is not an official Google product.
 
 If you use the StarCraft II Machine Learning API and/or PySC2 in your research,
-please cite the [StarCraft II Paper](https://deepmind.com/documents/110/sc2le.pdf)
+please cite the [StarCraft II Paper](https://arxiv.org/abs/1708.04782)
 
 You can reach us at [pysc2@deepmind.com](mailto:pysc2@deepmind.com).
 
@@ -59,20 +59,27 @@ $ pip install pysc2
 ```
 
 That will install the `pysc2` package along with all the required dependencies.
-If you're running on an older system you may need to install `libsdl` libraries
-for the `pygame` dependency.
+[virtualenv](https://pypi.python.org/pypi/virtualenv) can help manage your
+dependencies. You may also need to upgrade pip: `pip install --upgrade pip`
+for the `pysc2` install to work. If you're running on an older system you may
+need to install `libsdl` libraries for the `pygame` dependency.
 
 Pip will install a few of the  binaries to your bin directory. `pysc2_play` can
 be used as a shortcut to `python -m pysc2.bin.play`.
 
-### Git
+### From Source
 
-Alternatively you can install PySC2 with git. First clone the PySC2 repo, then
-install the dependencies and `pysc2` package:
+Alternatively you can install latest PySC2 codebase from git master branch:
+
+```shell
+$ pip install --upgrade https://github.com/deepmind/pysc2/archive/master.zip
+```
+
+or from a local clone of the git repo:
 
 ```shell
 $ git clone https://github.com/deepmind/pysc2.git
-$ pip install pysc2/
+$ pip install --upgrade pysc2/
 ```
 
 ## Get StarCraft II
@@ -92,10 +99,10 @@ environment variable or creating your own run_config.
 Install of the game as normal from [Battle.net](https://battle.net). Even the
 [Starter Edition](http://battle.net/sc2/en/legacy-of-the-void/) will work.
 If you used the default install location PySC2 should find the latest binary.
-If you changed the install location, you'll need to set the `SC2PATH`
+If you changed the install location, you might need to set the `SC2PATH`
 environment variable with the correct location.
 
-PySC2 should work on MacOS and Windows systems running Python 2.7+ or 3.4+,
+PySC2 should work on MacOS and Windows systems running Python 3.8+,
 but has only been thoroughly tested on Linux. We welcome suggestions and patches
 for better compatibility with other systems.
 
@@ -106,7 +113,7 @@ PySC2 has many maps pre-configured, but they need to be downloaded into the SC2
 
 Download the [ladder maps](https://github.com/Blizzard/s2client-proto#downloads)
 and the [mini games](https://github.com/deepmind/pysc2/releases/download/v1.2/mini_games.zip)
-and extract them to your `StarcraftII/Maps/` directory.
+and extract them to your `StarCraftII/Maps/` directory.
 
 ## Run an agent
 
@@ -124,6 +131,12 @@ including your own.
 $ python -m pysc2.bin.agent --map CollectMineralShards --agent pysc2.agents.scripted_agent.CollectMineralShards
 ```
 
+You can also run two agents against each other.
+
+```shell
+$ python -m pysc2.bin.agent --map Simple64 --agent2 pysc2.agents.random_agent.RandomAgent
+```
+
 To specify the agent's race, the opponent's difficulty, and more, you can pass
 additional flags. Run with `--help` to see what you can change.
 
@@ -138,18 +151,19 @@ $ python -m pysc2.bin.play --map Simple64
 ```
 
 In the UI, hit `?` for a list of the hotkeys. The most basic ones are: `F4` to
-quit, `F5` to restart, `F9` to save a replay, and `Pgup`/`Pgdn` to control the
+quit, `F5` to restart, `F8` to save a replay, and `Pgup`/`Pgdn` to control the
 speed of the game. Otherwise use the mouse for selection and keyboard for
 commands listed on the left.
 
-The left side is a basic rendering (which will likely be replaced by a proper
-rendering some day). The right side is the feature layers that the agent
-receives, with some coloring to make it more useful to us.
+The left side is a basic rendering. The right side is the feature layers that
+the agent receives, with some coloring to make it more useful to us. You can
+enable or disable RGB or feature layer rendering and their resolutions with
+command-line flags.
 
 ## Watch a replay
 
-Running the random agent and playing as a human save a replay by default. You
-can watch that replay by running:
+Running an agent and playing as a human save a replay by default. You can watch
+that replay by running:
 
 ```shell
 $ python -m pysc2.bin.play --replay <path-to-replay>
@@ -160,6 +174,8 @@ This works for any replay as long as the map can be found by the game.
 The same controls work as for playing the game, so `F4` to exit, `pgup`/`pgdn`
 to control the speed, etc.
 
+You can save a video of the replay with the `--video` flag.
+
 ## List the maps
 
 [Maps](docs/maps.md) need to be configured before they're known to the
@@ -169,10 +185,25 @@ environment. You can see the list of known maps by running:
 $ python -m pysc2.bin.map_list
 ```
 
+## Run the tests
+
+If you want to submit a pull request, please make sure the tests pass on both
+python 2 and 3.
+
+```shell
+$ python -m pysc2.bin.run_tests
+```
+
 # Environment Details
 
-A full description of the specifics of how the environment is configured, the
-observations and action spaces work is available [here](docs/environment.md).
+For a full description of the specifics of how the environment is configured,
+the observations and action spaces work read the
+[environment documentation](docs/environment.md).
+
+Note that an alternative to this environment is now available which provides
+an enriched action and observation format using the C++ wrappers developed
+for AlphaStar. See [the converter documentation](docs/converters.md) for more
+information.
 
 # Mini-game maps
 
@@ -183,7 +214,7 @@ instructions above.
 Maps are configured in the Python files in `pysc2/maps/`. The configs can set
 player and time limits, whether to use the game outcome or curriculum score, and
 a handful of other things. For more information about the maps, and how to
-configure your own, take a look [here](docs/maps.md).
+configure your own, read the [maps documentation](docs/maps.md).
 
 # Replays
 
@@ -201,7 +232,8 @@ from what the human actually saw. Similarly the actions specify a point, which
 could reflect a different pixel on the human's screen, so may not have an exact
 match in our observations, though they should be fairly similar.
 
-Replays are version dependent, so a 3.15 replay will fail in a 3.16 binary.
+Replays are version dependent, so a 3.16 replay will fail in a 3.16.1 or 3.17
+binary.
 
 You can visualize the replays with the full game, or with `pysc2.bin.play`.
 Alternatively you can run `pysc2.bin.replay_actions` to process many replays

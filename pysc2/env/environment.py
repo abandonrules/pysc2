@@ -13,15 +13,9 @@
 # limitations under the License.
 """Python RL Environment API."""
 
-from __future__ import absolute_import
-from __future__ import division
-from __future__ import print_function
-
 import abc
 import collections
-
 import enum
-import six
 
 
 class TimeStep(collections.namedtuple(
@@ -38,9 +32,9 @@ class TimeStep(collections.namedtuple(
 
   Attributes:
     step_type: A `StepType` enum value.
-    reward: A scalar, or `None` if `step_type` is `StepType.FIRST`, i.e. at the
+    reward: A scalar, or 0 if `step_type` is `StepType.FIRST`, i.e. at the
       start of a sequence.
-    discount: A discount value in the range `[0, 1]`, or `None` if `step_type`
+    discount: A discount value in the range `[0, 1]`, or 0 if `step_type`
       is `StepType.FIRST`, i.e. at the start of a sequence.
     observation: A NumPy array, or a dict, list or tuple of arrays.
   """
@@ -66,8 +60,7 @@ class StepType(enum.IntEnum):
   LAST = 2
 
 
-@six.add_metaclass(abc.ABCMeta)
-class Base(object):
+class Base(metaclass=abc.ABCMeta):  # pytype: disable=ignored-abstractmethod
   """Abstract base class for Python RL environments."""
 
   @abc.abstractmethod
@@ -77,8 +70,8 @@ class Base(object):
     Returns:
       A `TimeStep` namedtuple containing:
         step_type: A `StepType` of `FIRST`.
-        reward: `None`, indicating the reward is undefined.
-        discount: `None`, indicating the discount is undefined.
+        reward: Zero.
+        discount: Zero.
         observation: A NumPy array, or a dict, list or tuple of arrays
           corresponding to `observation_spec()`.
     """
@@ -113,7 +106,8 @@ class Base(object):
     """Defines the observations provided by the environment.
 
     Returns:
-      A dict of shape tuples.
+      A tuple of specs (one per agent), where each spec is a dict of shape
+        tuples.
     """
 
   @abc.abstractmethod
@@ -121,7 +115,8 @@ class Base(object):
     """Defines the actions that should be provided to `step`.
 
     Returns:
-      Something that defines the shape of the actions.
+      A tuple of specs (one per agent), where each spec is something that
+        defines the shape of the actions.
     """
 
   def close(self):

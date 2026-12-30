@@ -13,10 +13,7 @@
 # limitations under the License.
 """Module setuptools script."""
 
-from __future__ import absolute_import
-from __future__ import division
-from __future__ import print_function
-
+import distutils.command.build
 from setuptools import setup
 
 description = """PySC2 - StarCraft II Learning Environment
@@ -36,13 +33,23 @@ some initial research results using the environment.
 Read the README at https://github.com/deepmind/pysc2 for more information.
 """
 
+
+class BuildCommand(distutils.command.build.build):
+
+  def initialize_options(self):
+    distutils.command.build.build.initialize_options(self)
+    # To avoid conflicting with the Bazel BUILD file.
+    self.build_base = '_build'
+
+
 setup(
     name='PySC2',
-    version='1.2',
+    version='4.0.0',
     description='Starcraft II environment and library for training agents.',
     long_description=description,
     author='DeepMind',
     author_email='pysc2@deepmind.com',
+    cmdclass={'build': BuildCommand},
     license='Apache License, Version 2.0',
     keywords='StarCraft AI',
     url='https://github.com/deepmind/pysc2',
@@ -58,17 +65,19 @@ setup(
     ],
     install_requires=[
         'absl-py>=0.1.0',
+        'deepdiff',
+        'dm_env',
         'enum34',
-        'future',
-        'futures',
         'mock',
         'mpyq',
         'numpy>=1.10',
         'portpicker>=1.2.0',
         'protobuf>=2.6',
         'pygame',
-        's2clientprotocol>=3.19.0.58400.0',
-        'six',
+        'requests',
+        's2clientprotocol>=4.10.1.75800.0',
+        's2protocol',
+        'sk-video',
         'websocket-client',
     ],
     entry_points={
@@ -86,8 +95,10 @@ setup(
         'Operating System :: POSIX :: Linux',
         'Operating System :: Microsoft :: Windows',
         'Operating System :: MacOS :: MacOS X',
-        'Programming Language :: Python :: 2.7',
-        'Programming Language :: Python :: 3.4',
+        'Programming Language :: Python :: 3.8',
+        'Programming Language :: Python :: 3.9',
+        'Programming Language :: Python :: 3.10',
+        'Programming Language :: Python :: 3.11',
         'Topic :: Scientific/Engineering :: Artificial Intelligence',
     ],
 )

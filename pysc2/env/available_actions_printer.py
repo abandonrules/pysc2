@@ -13,10 +13,6 @@
 # limitations under the License.
 """An env wrapper to print the available actions."""
 
-from __future__ import absolute_import
-from __future__ import division
-from __future__ import print_function
-
 from pysc2.env import base_env_wrapper
 
 
@@ -26,7 +22,7 @@ class AvailableActionsPrinter(base_env_wrapper.BaseEnvWrapper):
   def __init__(self, env):
     super(AvailableActionsPrinter, self).__init__(env)
     self._seen = set()
-    self._action_spec = self.action_spec()
+    self._action_spec = self.action_spec()[0]
 
   def step(self, *args, **kwargs):
     all_obs = super(AvailableActionsPrinter, self).step(*args, **kwargs)

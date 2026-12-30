@@ -13,88 +13,108 @@
 # limitations under the License.
 """Configs for how to run SC2 from a normal install on various platforms."""
 
-from __future__ import absolute_import
-from __future__ import division
-from __future__ import print_function
-
 import copy
 import os
 import platform
-
-from pysc2.run_configs import lib
+import subprocess
+import sys
 
 from absl import flags
+from absl import logging
 
-# https://github.com/Blizzard/s2client-proto/blob/master/buildinfo/versions.json
-VERSIONS = {  # Map of game version to build and data versions.
-    "3.16.1": (55958, "5BD7C31B44525DAB46E64C4602A81DC2"),
-    "3.17.0": (56787, "DFD1F6607F2CF19CB4E1C996B2563D9B"),
-    "3.17.1": (56787, "3F2FCED08798D83B873B5543BEFA6C4B"),
-    "3.17.2": (56787, "C690FC543082D35EA0AAA876B8362BEA"),
-    "3.18.0": (57507, "1659EF34997DA3470FF84A14431E3A86"),
-    "3.19.0": (58400, "2B06AEE58017A7DF2A3D452D733F1019"),
-    "3.19.1": (58400, "D9B568472880CC4719D1B698C0D86984"),
-}
+from pysc2.lib import sc_process
+from pysc2.run_configs import lib
 
-flags.DEFINE_enum("sc2_version", None, sorted(VERSIONS.keys()),
+
+flags.DEFINE_enum("sc2_version", None, sorted(lib.VERSIONS.keys()),
                   "Which version of the game to use.")
+flags.DEFINE_bool("sc2_dev_build", False,
+                  "Use a dev build. Mostly useful for testing by Blizzard.")
 FLAGS = flags.FLAGS
 
 
-def get_version(game_version):
-  if game_version.count(".") == 1:
-    game_version += ".0"
-  if game_version not in VERSIONS:
-    raise ValueError("Unknown game version: %s. Known versions: %s" % (
-        game_version, sorted(VERSIONS.keys())))
-  return VERSIONS[game_version]
+def _read_execute_info(path, parents):
+  """Read the ExecuteInfo.txt file and return the base directory."""
+  path = os.path.join(path, "StarCraft II/ExecuteInfo.txt")
+  if os.path.exists(path):
+    with open(path, "rb") as f:  # Binary because the game appends a '\0' :(.
+      for line in f:
+        parts = [p.strip() for p in line.decode("utf-8").split("=")]
+        if len(parts) == 2 and parts[0] == "executable":
+          exec_path = parts[1].replace("\\", "/")  # For windows compatibility.
+          for _ in range(parents):
+            exec_path = os.path.dirname(exec_path)
+          return exec_path
 
 
 class LocalBase(lib.RunConfig):
-  """Base run config for the deepmind file hierarchy."""
+  """Base run config for public installs."""
 
-  def __init__(self, base_dir, exec_name, cwd=None, env=None):
+  def __init__(self, base_dir, exec_name, version, cwd=None, env=None):
     base_dir = os.path.expanduser(base_dir)
+    version = version or FLAGS.sc2_version or "latest"
     cwd = cwd and os.path.join(base_dir, cwd)
     super(LocalBase, self).__init__(
         replay_dir=os.path.join(base_dir, "Replays"),
-        data_dir=base_dir, tmp_dir=None, cwd=cwd, env=env)
+        data_dir=base_dir, tmp_dir=None, version=version, cwd=cwd, env=env)
+    if FLAGS.sc2_dev_build:
+      self.version = self.version._replace(build_version=0)
+    elif self.version.build_version < lib.VERSIONS["3.16.1"].build_version:
+      raise sc_process.SC2LaunchError(
+          "SC2 Binaries older than 3.16.1 don't support the api.")
     self._exec_name = exec_name
 
-  def exec_path(self, game_version=None):
-    """Get the exec_path for this platform. Possibly find the latest build."""
-    build_version = get_version(game_version)[0] if game_version else None
-
-    if not build_version:
-      versions_dir = os.path.join(self.data_dir, "Versions")
-      if not os.path.isdir(versions_dir):
-        raise lib.SC2LaunchError(
-            "Expected to find StarCraft II installed at '%s'. Either install "
-            "it there or set the SC2PATH environment variable." % self.data_dir)
-      build_version = max(int(v[4:]) for v in os.listdir(versions_dir)
-                          if v.startswith("Base"))
-      if build_version < 55958:
-        raise lib.SC2LaunchError(
-            "Your SC2 binary is too old. Upgrade to 3.16.1 or newer.")
-    return os.path.join(
-        self.data_dir, "Versions/Base%s" % build_version, self._exec_name)
-
-  def start(self, game_version=None, data_version=None, **kwargs):
+  def start(self, want_rgb=True, **kwargs):
     """Launch the game."""
-    game_version = game_version or FLAGS.sc2_version
-    if game_version and not data_version:
-      data_version = get_version(game_version)[1]
-    return super(LocalBase, self).start(game_version=game_version,
-                                        data_version=data_version, **kwargs)
+    del want_rgb  # Unused
+    if not os.path.isdir(self.data_dir):
+      raise sc_process.SC2LaunchError(
+          "Expected to find StarCraft II installed at '%s'. If it's not "
+          "installed, do that and run it once so auto-detection works. If "
+          "auto-detection failed repeatedly, then set the SC2PATH environment "
+          "variable with the correct location." % self.data_dir)
+    exec_path = os.path.join(
+        self.data_dir, "Versions/Base%05d" % self.version.build_version,
+        self._exec_name)
+
+    if not os.path.exists(exec_path):
+      raise sc_process.SC2LaunchError("No SC2 binary found at: %s" % exec_path)
+
+    return sc_process.StarcraftProcess(
+        self, exec_path=exec_path, version=self.version, **kwargs)
+
+  def get_versions(self, containing=None):
+    versions_dir = os.path.join(self.data_dir, "Versions")
+    version_prefix = "Base"
+    versions_found = sorted(int(v[len(version_prefix):])
+                            for v in os.listdir(versions_dir)
+                            if v.startswith(version_prefix))
+    if not versions_found:
+      raise sc_process.SC2LaunchError(
+          "No SC2 Versions found in %s" % versions_dir)
+    known_versions = [v for v in lib.VERSIONS.values()
+                      if v.build_version in versions_found]
+    # Add one more with the max version. That one doesn't need a data version
+    # since SC2 will find it in the .build.info file. This allows running
+    # versions newer than what are known by pysc2, and so is the default.
+    known_versions.append(
+        lib.Version("latest", max(versions_found), None, None))
+    ret = lib.version_dict(known_versions)
+    if containing is not None and containing not in ret:
+      raise ValueError("Unknown game version: %s. Known versions: %s." % (
+          containing, sorted(ret.keys())))
+    return ret
 
 
 class Windows(LocalBase):
   """Run on Windows."""
 
-  def __init__(self):
-    super(Windows, self).__init__(
-        os.environ.get("SC2PATH", "C:/Program Files (x86)/StarCraft II"),
-        "SC2_x64.exe", "Support64")
+  def __init__(self, version=None):
+    exec_path = (os.environ.get("SC2PATH") or
+                 _read_execute_info(os.path.expanduser("~/Documents"), 3) or
+                 "C:/Program Files (x86)/StarCraft II")
+    super(Windows, self).__init__(exec_path, "SC2_x64.exe",
+                                  version=version, cwd="Support64")
 
   @classmethod
   def priority(cls):
@@ -102,13 +122,31 @@ class Windows(LocalBase):
       return 1
 
 
+class Cygwin(LocalBase):
+  """Run on Cygwin. This runs the windows binary within a cygwin terminal."""
+
+  def __init__(self, version=None):
+    exec_path = os.environ.get(
+        "SC2PATH", "/cygdrive/c/Program Files (x86)/StarCraft II")
+    super(Cygwin, self).__init__(exec_path, "SC2_x64.exe",
+                                 version=version, cwd="Support64")
+
+  @classmethod
+  def priority(cls):
+    if sys.platform == "cygwin":
+      return 1
+
+
 class MacOS(LocalBase):
   """Run on MacOS."""
 
-  def __init__(self):
-    super(MacOS, self).__init__(
-        os.environ.get("SC2PATH", "/Applications/StarCraft II"),
-        "SC2.app/Contents/MacOS/SC2")
+  def __init__(self, version=None):
+    exec_path = (os.environ.get("SC2PATH") or
+                 _read_execute_info(os.path.expanduser(
+                     "~/Library/Application Support/Blizzard"), 6) or
+                 "/Applications/StarCraft II")
+    super(MacOS, self).__init__(exec_path, "SC2.app/Contents/MacOS/SC2",
+                                version=version)
 
   @classmethod
   def priority(cls):
@@ -119,17 +157,45 @@ class MacOS(LocalBase):
 class Linux(LocalBase):
   """Config to run on Linux."""
 
-  def __init__(self):
+  known_gl_libs = [  # In priority order. Prefer hardware rendering.
+      ("-eglpath", "libEGL.so"),
+      ("-eglpath", "libEGL.so.1"),
+      ("-osmesapath", "libOSMesa.so"),
+      ("-osmesapath", "libOSMesa.so.8"),  # Ubuntu 16.04
+      ("-osmesapath", "libOSMesa.so.6"),  # Ubuntu 14.04
+  ]
+
+  def __init__(self, version=None):
     base_dir = os.environ.get("SC2PATH", "~/StarCraftII")
     base_dir = os.path.expanduser(base_dir)
     env = copy.deepcopy(os.environ)
     env["LD_LIBRARY_PATH"] = ":".join(filter(None, [
         os.environ.get("LD_LIBRARY_PATH"),
         os.path.join(base_dir, "Libs/")]))
-    super(Linux, self).__init__(base_dir, "SC2_x64", env=env)
+    super(Linux, self).__init__(base_dir, "SC2_x64", version=version, env=env)
 
   @classmethod
   def priority(cls):
     if platform.system() == "Linux":
       return 1
 
+  def start(self, want_rgb=True, **kwargs):
+    extra_args = kwargs.pop("extra_args", [])
+
+    if want_rgb:
+      # Figure out whether the various GL libraries exist since SC2 sometimes
+      # fails if you ask to use a library that doesn't exist.
+      libs = subprocess.check_output(["/sbin/ldconfig", "-p"]).decode()
+      libs = {lib.strip().split()[0] for lib in libs.split("\n") if lib}
+      for arg, lib_name in self.known_gl_libs:
+        if lib_name in libs:
+          extra_args += [arg, lib_name]
+          break
+      else:
+        extra_args += ["-headlessNoRender"]
+        logging.info(
+            "No GL library found, so RGB rendering will be disabled. "
+            "For software rendering install libosmesa.")
+
+    return super(Linux, self).start(
+        want_rgb=want_rgb, extra_args=extra_args, **kwargs)
